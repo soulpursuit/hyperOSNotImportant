@@ -1,6 +1,6 @@
 # 澎湃OS-不重要通知（HyperOS 4 / OS4）
 
-在 Xiaomi 17 Pro Max（`popsicle`，OS4.0.8.0.XPBCNXM，Android 17）上，用 LSPosed 恢复 MIUI 经典「不重要通知」体验的模块。
+在 HyperOS 4 上，用 LSPosed 恢复 MIUI 经典「不重要通知」体验的模块，（忍了官方很久了！！！从os1提建议到os4就是不做，通知栏一直乱七八糟的！！！）。
 
 当前交付：**0.4.5（默认直接生效，无需 adb）**。安装并在 LSPosed 中启用作用域、重启后即可使用；总开关、高级参数和逐应用规则都在系统设置里。
 
@@ -259,7 +259,6 @@ keyPassword=***
 
 - GitHub 源码与 Release：<https://github.com/soulpursuit/hyperOSNotImportant>
 - LSPosed 模块仓库：<https://github.com/Xposed-Modules-Repo/io.github.soulpursuit.notimportant>
-- 发布 APK 使用 `keystore/release.keystore` 签名（密钥与密码不随源码分发，请自行备份）。
 
 ## 10. 已知限制 / 后续
 
