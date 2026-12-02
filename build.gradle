@@ -1,0 +1,6 @@
+plugins {
+    id "com.android.application" version "8.13.2" apply false
+}
+
+// 说明：沙箱内使用 build_apk.sh（aapt2/javac/d8/apksigner）构建，
+// 不依赖 AGP。本文件供 Android Studio / 本地 Gradle 使用。

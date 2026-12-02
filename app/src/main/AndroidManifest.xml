@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="io.github.soulpursuit.notimportant"
+    android:versionCode="11"
+    android:versionName="0.4.5">
+
+    <uses-sdk android:minSdkVersion="34" android:targetSdkVersion="37" />
+
+    <application
+        android:allowBackup="false"
+        android:hasCode="true"
+        android:label="@string/app_name">
+
+        <meta-data
+            android:name="xposedmodule"
+            android:value="true" />
+        <meta-data
+            android:name="xposeddescription"
+            android:value="在 HyperOS 4 上恢复 MIUI「不重要通知」：智能收纳、静音、隐藏 HUN 与锁屏提醒。设置入口位于「通知与状态栏 → 不重要通知」。" />
+        <meta-data
+            android:name="xposedminversion"
+            android:value="93" />
+        <meta-data
+            android:name="xposedscope"
+            android:resource="@array/xposed_scope" />
+    </application>
+
+</manifest>
