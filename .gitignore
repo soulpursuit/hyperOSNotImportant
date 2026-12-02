@@ -1,0 +1,9 @@
+build/
+*.apk
+*.keystore
+keystore/
+.gradle/
+local.properties
+.idea/
+*.idsig
+*-apk.zip
