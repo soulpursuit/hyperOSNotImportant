@@ -2,8 +2,15 @@ package io.github.soulpursuit.notimportant;
 
 import android.app.Notification;
 import android.content.Context;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.text.TextUtils;
+import android.util.TypedValue;
+import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.ViewParent;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -30,6 +37,9 @@ final class MenuInjector {
             "com.miui.systemui.material.NotificationViewType";
     private static final String CLS_BINDER =
             "com.android.systemui.statusbar.notification.style.view.NotificationMenuViewBinder";
+
+    private static final String TAG_BUTTONS = "hyperos_notimportant_buttons";
+    private static final String TAG_CHANNEL_ROW = "hyperos_notimportant_channel_row";
 
     private MenuInjector() {
     }
@@ -71,6 +81,7 @@ final class MenuInjector {
         }
 
         removeNativeFoldItems(items, context);
+        Channels.Info channel = Channels.of(entry, n);
 
         // 显式规则优先；否则读取系统折叠状态。一个按钮按当前状态切换语义。
         int rule = Rules.read(context, pkg);
@@ -81,14 +92,44 @@ final class MenuInjector {
         Object item = createItem(row, cl, context, pkg, label, ruleValue);
         if (item == null) {
             // 创建失败时保持原生菜单状态（原生折叠项已被移除，重新布局剩余项）。
-            layout(row, container, items, context);
+            layout(row, container, items, context, channel, pkg, entry);
             return;
         }
         insertBeforeMoreSettings(items, context, item);
 
-        layout(row, container, items, context);
-        QLog.i("menu button injected pkg=" + pkg + " folded=" + folded
+        layout(row, container, items, context, channel, pkg, entry);
+        QLog.i("menu button injected pkg=" + pkg
+                + " channel=" + channel.name + " folded=" + folded
                 + " label=" + label);
+    }
+
+    /** 原生 createMenuViews 重建前，把两行结构还原成原生单行，避免视图重复挂载。 */
+    static void restore(Object row) {
+        Object value = Ref.get(row, "mMenuContainer");
+        if (!(value instanceof LinearLayout)) {
+            return;
+        }
+        LinearLayout container = (LinearLayout) value;
+        try {
+            container.setOrientation(LinearLayout.HORIZONTAL);
+            for (int i = container.getChildCount() - 1; i >= 0; i--) {
+                View child = container.getChildAt(i);
+                Object tag = child.getTag();
+                if (TAG_BUTTONS.equals(tag) && child instanceof ViewGroup) {
+                    ViewGroup wrapper = (ViewGroup) child;
+                    while (wrapper.getChildCount() > 0) {
+                        View item = wrapper.getChildAt(0);
+                        wrapper.removeViewAt(0);
+                        container.addView(item);
+                    }
+                    container.removeView(child);
+                } else if (TAG_CHANNEL_ROW.equals(tag)) {
+                    container.removeView(child);
+                }
+            }
+        } catch (Throwable t) {
+            QLog.d("restore menu container: " + t);
+        }
     }
 
     private static boolean canManage(Object entry, Object sbn, Notification n, String pkg) {
@@ -235,9 +276,10 @@ final class MenuInjector {
         }
     }
 
-    /** 复刻原生 createMenuViews 末尾的布局逻辑（宽度按当前按钮数均分）。 */
+    /** 复刻原生 createMenuViews 末尾的布局逻辑（宽度按当前按钮数均分）；
+     *  有通知类别时把按钮行包成上下两行：原生按钮 + 类别操作条。 */
     private static void layout(Object row, ViewGroup container, ArrayList<Object> items,
-            Context context) {
+            Context context, Channels.Info channel, String pkg, Object entry) {
         int panel = dimen(context, "notification_panel_width");
         int side = dimen(context, "notification_side_paddings");
         if (panel <= 0) {
@@ -251,15 +293,31 @@ final class MenuInjector {
         }
         int titleId = idRes(context, "modal_menu_title");
         container.removeAllViews();
+        if (container instanceof LinearLayout) {
+            ((LinearLayout) container).setOrientation(LinearLayout.HORIZONTAL);
+        }
+
+        LinearLayout buttons = new LinearLayout(context);
+        buttons.setOrientation(LinearLayout.HORIZONTAL);
+        buttons.setGravity(Gravity.CENTER_HORIZONTAL);
+        buttons.setTag(TAG_BUTTONS);
+        Integer textColor = null;
         for (Object item : items) {
             View view = (View) Ref.call(item, "getMenuView");
             if (view == null) {
                 continue;
             }
+            ViewParent oldParent = view.getParent();
+            if (oldParent instanceof ViewGroup) {
+                ((ViewGroup) oldParent).removeView(view);
+            }
             if (titleId != 0) {
                 View title = view.findViewById(titleId);
                 if (title instanceof TextView) {
                     ((TextView) title).setMaxWidth(maxWidth);
+                    if (textColor == null) {
+                        textColor = ((TextView) title).getCurrentTextColor();
+                    }
                 }
             }
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
@@ -267,8 +325,135 @@ final class MenuInjector {
                     ViewGroup.LayoutParams.WRAP_CONTENT);
             lp.leftMargin = margin;
             lp.rightMargin = margin;
-            container.addView(view, lp);
+            buttons.addView(view, lp);
         }
+
+        boolean withChannel = container instanceof LinearLayout;
+        if (!withChannel) {
+            while (buttons.getChildCount() > 0) {
+                View child = buttons.getChildAt(0);
+                buttons.removeViewAt(0);
+                ViewGroup.LayoutParams lp = child.getLayoutParams();
+                container.addView(child, lp);
+            }
+            return;
+        }
+
+        LinearLayout linear = (LinearLayout) container;
+        linear.setOrientation(LinearLayout.VERTICAL);
+        linear.addView(buttons, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT));
+        View channelRow = createChannelRow(context, row, pkg, entry, channel,
+                textColor == null ? Color.WHITE : textColor);
+        channelRow.setTag(TAG_CHANNEL_ROW);
+        LinearLayout.LayoutParams channelLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        channelLp.topMargin = dp(context, 6);
+        linear.addView(channelRow, channelLp);
+    }
+
+    /** 类别操作条：第一行「类别：名称」，第二行切换重要/不重要；无类别时禁用。 */
+    private static View createChannelRow(final Context context, final Object row,
+            final String pkg, final Object entry, final Channels.Info channel,
+            int baseColor) {
+        LinearLayout box = new LinearLayout(context);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setGravity(Gravity.CENTER_HORIZONTAL);
+        int padH = dp(context, 14);
+        int padV = dp(context, 9);
+        box.setPadding(padH, padV, padH, padV);
+
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor((baseColor & 0x00FFFFFF) | 0x1F000000);
+        bg.setCornerRadius(dp(context, 22));
+        box.setBackground(bg);
+
+        TextView nameLine = new TextView(context);
+        nameLine.setText("类别：" + (channel.available ? channel.name : "无"));
+        nameLine.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+        nameLine.setTextColor((baseColor & 0x00FFFFFF) | 0xB3000000);
+        nameLine.setSingleLine(true);
+        nameLine.setEllipsize(TextUtils.TruncateAt.MARQUEE);
+        nameLine.setMarqueeRepeatLimit(-1);
+        nameLine.setSelected(true);
+        nameLine.setGravity(Gravity.CENTER);
+        nameLine.setHorizontallyScrolling(true);
+        box.addView(nameLine, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        TextView actionLine = new TextView(context);
+        actionLine.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f);
+        actionLine.setTypeface(Typeface.DEFAULT_BOLD);
+        actionLine.setGravity(Gravity.CENTER);
+        actionLine.setSingleLine(true);
+        LinearLayout.LayoutParams actionLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        actionLp.topMargin = dp(context, 1);
+        box.addView(actionLine, actionLp);
+
+        if (channel.available) {
+            boolean important = isChannelImportant(context, pkg, entry, channel.id);
+            final int next = important
+                    ? ChannelRules.UNIMPORTANT : ChannelRules.IMPORTANT;
+            actionLine.setText(important ? "设为不重要" : "设为重要");
+            actionLine.setTextColor(baseColor);
+            View.OnClickListener click = new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    try {
+                        ChannelRules.write(context, pkg, channel.id,
+                                String.valueOf(next));
+                        ModuleState.reclassifyPackage(pkg, "menu_channel");
+                        exitModal(row);
+                        Toast.makeText(context,
+                                next == ChannelRules.UNIMPORTANT
+                                        ? "「" + channel.name + "」已设为不重要"
+                                        : "「" + channel.name + "」已设为重要",
+                                Toast.LENGTH_SHORT).show();
+                        QLog.i("menu channel rule " + pkg + " / " + channel.id
+                                + " -> " + next);
+                    } catch (Throwable t) {
+                        QLog.e("menu channel click " + pkg, t);
+                    }
+                }
+            };
+            box.setOnClickListener(click);
+            box.setClickable(true);
+            box.setContentDescription("类别：" + channel.name + "，"
+                    + (important ? "设为不重要" : "设为重要"));
+        } else {
+            actionLine.setText("无法单独设置");
+            actionLine.setTextColor((baseColor & 0x00FFFFFF) | 0x59000000);
+            box.setClickable(false);
+        }
+        return box;
+    }
+
+    private static boolean isChannelImportant(Context context, String pkg,
+            Object entry, String channelId) {
+        int channelRule = ChannelRules.read(context, pkg, channelId);
+        if (channelRule == ChannelRules.IMPORTANT) {
+            return true;
+        }
+        if (channelRule == ChannelRules.UNIMPORTANT) {
+            return false;
+        }
+        int appRule = Rules.read(context, pkg);
+        if (appRule == Rules.IMPORTANT) {
+            return true;
+        }
+        if (appRule == Rules.UNIMPORTANT) {
+            return false;
+        }
+        return !Ref.isFolded(entry);
+    }
+
+    private static int dp(Context context, int value) {
+        return Math.round(value * context.getResources().getDisplayMetrics().density);
     }
 
     private static int stringId(Context context, String name) {

@@ -20,6 +20,16 @@ public final class Classifier {
             return Decision.important("invalid_entry");
         }
 
+        // 优先级：通知类别规则 > 应用规则 > 原生/自动规则。
+        String channelId = Channels.of(entry, n).id;
+        int channelRule = ChannelRules.read(context, pkg, channelId);
+        if (channelRule == ChannelRules.IMPORTANT) {
+            return Decision.important("channel_rule");
+        }
+        if (channelRule == ChannelRules.UNIMPORTANT) {
+            return Decision.unimportant("channel_rule");
+        }
+
         int rule = Rules.read(context, pkg);
         if (rule == Rules.IMPORTANT) {
             return Decision.important("user_rule");

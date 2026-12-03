@@ -752,6 +752,15 @@ public final class SystemUiHooks {
                     "createMenuViews", boolean.class,
                     new XC_MethodHook() {
                         @Override
+                        protected void beforeHookedMethod(MethodHookParam param) {
+                            try {
+                                MenuInjector.restore(param.thisObject);
+                            } catch (Throwable t) {
+                                QLog.d("restore menu views: " + t);
+                            }
+                        }
+
+                        @Override
                         protected void afterHookedMethod(MethodHookParam param) {
                             try {
                                 if (!Config.enabled()) {

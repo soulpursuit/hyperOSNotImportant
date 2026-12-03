@@ -1,8 +1,8 @@
 # 澎湃OS-不重要通知（HyperOS 4 / OS4）
 
-在 HyperOS 4 上，用 LSPosed 恢复 MIUI 经典「不重要通知」体验的模块，（忍了官方很久了！！！从os1提建议到os4就是不做，通知栏一直乱七八糟的！！！）。
+在 Xiaomi 17 Pro Max（`popsicle`，OS4.0.8.0.XPBCNXM，Android 17）上，用 LSPosed 恢复 MIUI 经典「不重要通知」体验的模块。
 
-当前交付：**0.4.5（默认直接生效，无需 adb）**。安装并在 LSPosed 中启用作用域、重启后即可使用；总开关、高级参数和逐应用规则都在系统设置里。
+当前交付：**0.5.0（默认直接生效，无需 adb）**。安装并在 LSPosed 中启用作用域、重启后即可使用；总开关、高级参数和逐应用规则都在系统设置里。
 
 > 0.2.1 修复：`contentView == null` 的普通推送（mipush 等）之前被保守策略提前排除，导致显式「不重要」规则不生效；现在显式规则/原生命令仍会折叠，只有自动打分继续保守跳过。
 >
@@ -20,10 +20,12 @@
 >
 > 0.4.4 修复：「更多通知」里 group summary 已被保留并挂进原生 `GroupEntry`，但随后被 MIUI 的 `MiuiNotifCoordinator$notifPromoter$1.shouldPromoteToTopLevel` 拆散——该 promoter 对 `mIsFold` 子通知一律返回 true，`ShadeListBuilder` 把它们提升到顶层，组头因没有子通知被 prune 成普通行。本版在折叠视图打开时压制这次提升，组头得以保留，点击展开、按时间排序、组间按最新通知重排仍沿用系统原生行为；退出折叠视图后恢复原逻辑，不重要通知在外面照旧平铺。
 >
+> 0.5.0 新增：按「通知类别」（NotificationChannel）单独设置重要/不重要。长按菜单原生按钮下方新增类别操作条（第一行类别名称，过长自动滚动；第二行设为重要/不重要；无类别时显示「类别：无 / 无法单独设置」），优先级为类别规则 > 应用规则 > 系统/自动规则。应用通知设置 → 通知类别 → 具体类别页底部新增「类别过滤规则」（自动 / 重要 / 不重要），只对当前类别生效；修改后立即重新分类。
+>
 > 0.4.5 发布：项目定名 `hyperOSNotImportant`，包名调整为 `io.github.soulpursuit.notimportant`（满足 LSPosed 新模块的 applicationId 归属规则），配置键前缀同步改为 `hyperos_notimportant_`，并改用发布专用签名密钥。由于包名和配置键都发生变化，需要先卸载旧版再安装，逐应用规则需要重新设置一次。
 
 ```
-APK:  hyperOSNotImportant-0.4.5.apk（另有同名 -apk.zip 封装）
+APK:  hyperOSNotImportant-0.5.0.apk（另有同名 -apk.zip 封装）
 源码: https://github.com/soulpursuit/hyperOSNotImportant
 LSPosed: https://modules.lsposed.org/module/io.github.soulpursuit.notimportant/
 包名: io.github.soulpursuit.notimportant
@@ -40,13 +42,14 @@ LSPosed: https://modules.lsposed.org/module/io.github.soulpursuit.notimportant/
   - 锁屏不显示。
 - 「更多通知」内部沿用原生分组：同一个应用组保留组头，点击展开后按时间排列；组内有新通知时该应用组整体按最新时间前移。
 - 逐应用规则：自动 / 重要 / 不重要，写入 `Settings.Secure`，Settings 与 SystemUI 跨进程共享。
+- 逐类别规则：在应用规则之上再按通知类别细化，同样写入 `Settings.Secure`；类别规则优先于应用规则。
 - 长按通知菜单只有一个状态按钮：已折叠时显示「设为重要」，未折叠时显示「设为不重要」，不依赖通知是否有 `contentView`。
 - 设置页一级入口「不重要通知」进入二级页面，可调：智能自动分类、首批 N 条保护、新应用学习期、收纳阈值、沿用系统折叠、详细日志；另有立即重新分类、清除学习数据、恢复默认。
 - 支持「首批 N 条保护」「新应用学习期」「30 天无活动重置」「CTR / 关键词 / 渠道」评分。
 
 ## 2. 安装
 
-1. 安装 `hyperOSNotImportant-0.4.5.apk`（从旧包名升级需先卸载旧版）。
+1. 安装 `hyperOSNotImportant-0.5.0.apk`（可直接覆盖 0.4.x；从更早的旧包名升级需先卸载）。
 2. 在 LSPosed 管理器中启用模块，作用域勾选：
    - `com.android.systemui`
    - `com.android.settings`
@@ -75,7 +78,16 @@ LSPosed: https://modules.lsposed.org/module/io.github.soulpursuit.notimportant/
 
 选择「不重要」后，该应用现有通知会立即重新判定，新通知也会在进入列表前收纳。
 
-### 3.3 调试：dry-run（可选，仅排查用）
+### 3.3 通知类别规则
+
+两种入口，效果相同：
+
+- 长按通知 → 菜单原生按钮下方的类别操作条：`类别：聊天通知` + `设为重要 / 设为不重要`；无类别时显示「类别：无 / 无法单独设置」。
+- 设置 → 应用通知管理 → 选择应用 → 点进某个通知类别 → 页面底部「不重要通知 → 类别过滤规则」：自动 / 重要 / 不重要。
+
+类别规则只影响该类别，优先级高于应用规则；选「自动」即移除该类别规则、回落到应用规则。
+
+### 3.4 调试：dry-run（可选，仅排查用）
 
 正式版默认 `hyperos_notimportant_dry_run = 0`。只有在想先看判定、不实际改变通知时，才需要手动打开：
 
@@ -121,6 +133,15 @@ adb shell settings put secure hyperos_notimportant_enabled 0
 
 写入键：`hyperos_notimportant_rule_<pkg>`，值 `0/1/-1`。
 
+类别页底部同样新增：
+
+```
+不重要通知
+  类别过滤规则   自动（跟随应用规则） / 重要（始终提醒） / 不重要（收纳到「更多通知」）
+```
+
+写入键：`hyperos_notimportant_channels_<pkg>`，值为 JSON（如 `{"mipush|com.ss.android.ugc.aweme|100681":-1}`），未出现的类别即自动。选择「自动」会移除对应条目。
+
 ### 4.2 模块设置二级页
 
 OS4 的「通知与状态栏」页面（`NotificationStatusBarSettings`）底部新增一级入口「不重要通知」；点击后进入独立的二级页面：
@@ -140,7 +161,7 @@ OS4 的「通知与状态栏」页面（`NotificationStatusBarSettings`）底部
   详细日志                  在 LSPosed 日志中输出判定细节
   恢复默认设置              只重置开关与参数，不清除逐应用规则
 说明
-  澎湃OS-不重要通知 0.4.5   模块不会拦截通知，只调用系统原生折叠/静音能力
+  澎湃OS-不重要通知 0.5.0   模块不会拦截通知，只调用系统原生折叠/静音能力
 ```
 
 | 设置项 | 键 | 默认 | 说明 |
@@ -164,11 +185,11 @@ OS4 的「通知与状态栏」页面（`NotificationStatusBarSettings`）底部
 
 ### 4.3 长按通知菜单
 
-长按通知（或展开悬浮菜单）后，原有「收纳到更多通知 / 不收纳」项会替换为一个状态按钮：
+长按通知（或展开悬浮菜单）后，原有「收纳到更多通知 / 不收纳」项会替换为一个状态按钮；按钮行下方另有一条类别操作条：
 
-- 当前未折叠：显示「设为不重要」，写入 `hyperos_notimportant_rule_<pkg> = -1`，立即折叠并静音
-- 当前已折叠（含系统折叠）：显示「设为重要」，写入 `hyperos_notimportant_rule_<pkg> = 1`，立即展开并恢复提醒
-- 显式「重要」规则优先于系统折叠标记，避免状态显示错误
+- 应用按钮：当前未折叠显示「设为不重要」，写入 `hyperos_notimportant_rule_<pkg> = -1`；已折叠显示「设为重要」，写入 `1`
+- 类别操作条：第一行显示 `类别：<名称>`（过长自动滚动），第二行按该类别当前状态显示「设为重要 / 设为不重要」，写入 `hyperos_notimportant_channels_<pkg>`；无类别时禁用
+- 类别规则优先于应用按钮与自动判定；显式「重要」规则优先于系统折叠标记，避免状态显示错误
 
 按钮不依赖原生 `canCustomFold`（它要求 `contentView != null`），因此第三方推送、无 `contentView` 的通知也能直接设置。媒体、通话、闹钟、前台服务、系统通知等硬重要类型不显示该按钮。
 
@@ -187,19 +208,21 @@ OS4 的「通知与状态栏」页面（`NotificationStatusBarSettings`）底部
 | `hyperos_notimportant_reclassify` | 无 | 写入时间戳触发一次全量重新分类 |
 | `hyperos_notimportant_clear_stats` | 无 | 写入时间戳触发清空学习数据 |
 | `hyperos_notimportant_rule_<pkg>` | 无 | `1` 重要 / `0` 自动 / `-1` 不重要 |
+| `hyperos_notimportant_channels_<pkg>` | 无 | JSON，类别 ID → `1` 重要 / `-1` 不重要；无条目即自动 |
 
 推荐先用默认值；误收多时提高「收纳阈值」（例如 50/60），漏收多时降低（例如 30）。
 
 ## 6. 判定顺序
 
-1. 模块逐应用规则（`1` / `-1`）；
-2. 模块无规则时兼容原生 `_customFold` / `_importance`；
-3. 硬重要：前台服务、ongoing、`FLAG_NO_CLEAR`、全屏 Intent、来电/闹钟/提醒/日程、媒体、`miui.isPersistent`；
-4. 若「智能自动分类」关闭，直接按重要处理；
-5. 首批 N 条保护；
-6. 新应用学习期（按 `PackageInfo.firstInstallTime`，清除学习数据后从清除时刻重新计时）；
-7. 原生运行时折叠意图 `mShouldCustomFold`（可关）；
-8. 打分：类别、关键词、渠道重要度、重要会话、CTR、最近点击、发送量。
+1. 模块逐类别规则（`hyperos_notimportant_channels_<pkg>`）；
+2. 模块逐应用规则（`1` / `-1`）；
+3. 模块无规则时兼容原生 `_customFold` / `_importance`；
+4. 硬重要：前台服务、ongoing、`FLAG_NO_CLEAR`、全屏 Intent、来电/闹钟/提醒/日程、媒体、`miui.isPersistent`；
+5. 若「智能自动分类」关闭，直接按重要处理；
+6. 首批 N 条保护；
+7. 新应用学习期（按 `PackageInfo.firstInstallTime`，清除学习数据后从清除时刻重新计时）；
+8. 原生运行时折叠意图 `mShouldCustomFold`（可关）；
+9. 打分：类别、关键词、渠道重要度、重要会话、CTR、最近点击、发送量。
 
 详细设计见 `docs/plan_notimportant_os4.md`。
 
@@ -220,8 +243,10 @@ suppress alert key=...
 suppress HUN key=...
 hide keyguard key=...
 injected rule ui for com.x
-menu button injected pkg=com.x folded=false label=设为不重要
+menu button injected pkg=com.x channel=聊天通知 folded=false label=设为不重要
 menu rule com.x -> -1
+channel rule com.x / mipush|com.x|100681 -> -1
+menu channel rule com.x / mipush|com.x|100681 -> -1
 ```
 
 也可用 logcat 观察（LSPosed 会把模块日志写入自身日志）：
@@ -259,6 +284,7 @@ keyPassword=***
 
 - GitHub 源码与 Release：<https://github.com/soulpursuit/hyperOSNotImportant>
 - LSPosed 模块仓库：<https://github.com/Xposed-Modules-Repo/io.github.soulpursuit.notimportant>
+- 发布 APK 使用 `keystore/release.keystore` 签名（密钥与密码不随源码分发，请自行备份）。
 
 ## 10. 已知限制 / 后续
 

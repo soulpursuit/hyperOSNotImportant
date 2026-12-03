@@ -104,6 +104,11 @@ public final class ModuleState {
                 if (Config.enabled() && !Config.dryRun()) {
                     reclassifyPackage(pkg, "secure_rule");
                 }
+            } else if (key.startsWith(ChannelRules.PREFIX)) {
+                String pkg = key.substring(ChannelRules.PREFIX.length());
+                if (Config.enabled() && !Config.dryRun()) {
+                    reclassifyPackage(pkg, "secure_channel_rule");
+                }
             } else if (Config.KEY_ENABLED.equals(key)) {
                 Config.reload();
                 if (!Config.enabled()) {

@@ -1,5 +1,6 @@
 package io.github.soulpursuit.notimportant;
 
+import android.app.NotificationChannel;
 import android.content.Context;
 import android.content.Intent;
 import android.os.Bundle;
@@ -18,6 +19,8 @@ public final class SettingsHooks {
 
     private static final String CLS_APP_NOTIFICATION =
             "com.android.settings.notification.app.AppNotificationSettings";
+    private static final String CLS_CHANNEL_NOTIFICATION =
+            "com.android.settings.notification.ChannelNotificationSettings";
     private static final String CLS_STATUS_BAR =
             "com.android.settings.MiuiStatusBarSettings";
     private static final String CLS_NOTIFICATION_STATUS_BAR =
@@ -32,6 +35,7 @@ public final class SettingsHooks {
     public void install() {
         QLog.i("installing Settings hooks");
         hookAppNotificationResume();
+        hookChannelNotificationResume();
         hookStatusBarResume();
         hookNotificationStatusBarResume();
         hookStatusBarUpdate();
@@ -56,6 +60,133 @@ public final class SettingsHooks {
             QLog.e("hook AppNotificationSettings.onResume", t);
         }
     }
+    private void hookChannelNotificationResume() {
+        try {
+            XposedHelpers.findAndHookMethod(CLS_CHANNEL_NOTIFICATION, cl, "onResume",
+                    new XC_MethodHook() {
+                        @Override
+                        protected void afterHookedMethod(MethodHookParam param) {
+                            try {
+                                injectChannelRuleUi(param.thisObject);
+                            } catch (Throwable t) {
+                                QLog.e("inject channel rule ui", t);
+                            }
+                        }
+                    });
+            QLog.i("hook ChannelNotificationSettings.onResume ok");
+        } catch (Throwable t) {
+            QLog.e("hook ChannelNotificationSettings.onResume", t);
+        }
+    }
+
+    /** 在「通知类别」设置页底部注入类别级规则。 */
+    private void injectChannelRuleUi(Object fragment) {
+        Object pkgValue = XposedHelpers.getObjectField(fragment, "mPkg");
+        Object channelValue = XposedHelpers.getObjectField(fragment, "mChannel");
+        if (!(pkgValue instanceof String) || ((String) pkgValue).isEmpty()) {
+            return;
+        }
+        if (!(channelValue instanceof NotificationChannel)) {
+            return;
+        }
+        final String pkg = (String) pkgValue;
+        final NotificationChannel channel = (NotificationChannel) channelValue;
+        final String channelId = channel.getId();
+        if (channelId == null || channelId.isEmpty()) {
+            return;
+        }
+        CharSequence labelValue = channel.getName();
+        final String channelName = labelValue == null || labelValue.length() == 0
+                ? "未命名类别" : String.valueOf(labelValue);
+
+        Object contextValue = Ref.call(fragment, "getContext");
+        if (!(contextValue instanceof Context)) {
+            return;
+        }
+        final Context context = (Context) contextValue;
+        Object screen = Ref.call(fragment, "getPreferenceScreen");
+        if (screen == null) {
+            return;
+        }
+
+        Object existing = Ref.call(fragment, "findPreference", PREF_CHANNEL_RULE);
+        if (existing != null) {
+            String value = ChannelRules.readString(context, pkg, channelId);
+            try {
+                Ref.call(existing, "setValue", value);
+            } catch (Throwable ignored) {
+            }
+            try {
+                Ref.call(existing, "setSummary", channelRuleSummary(value, channelName));
+            } catch (Throwable ignored) {
+            }
+            return;
+        }
+
+        Class<?> categoryClass = XposedHelpers.findClass(
+                "androidx.preference.PreferenceCategory", cl);
+        Class<?> listClass = XposedHelpers.findClass(
+                "androidx.preference.ListPreference", cl);
+
+        Object category = Ref.call(fragment, "findPreference", CAT_CHANNEL);
+        if (category == null) {
+            category = XposedHelpers.newInstance(categoryClass, context);
+            Ref.call(category, "setKey", CAT_CHANNEL);
+            Ref.call(category, "setTitle", "不重要通知");
+            Ref.call(category, "setOrder", 1000);
+            Ref.call(screen, "addPreference", category);
+        }
+
+        final Object list = XposedHelpers.newInstance(listClass, context);
+        Ref.call(list, "setKey", PREF_CHANNEL_RULE);
+        Ref.call(list, "setTitle", "类别过滤规则");
+        Ref.call(list, "setEntries", (Object) new CharSequence[]{
+                "自动（跟随应用规则）",
+                "重要（始终提醒）",
+                "不重要（收纳到「更多通知」）"
+        });
+        Ref.call(list, "setEntryValues", (Object) new CharSequence[]{"0", "1", "-1"});
+        Ref.call(list, "setPersistent", false);
+        Ref.call(list, "setDefaultValue", "0");
+        String value = ChannelRules.readString(context, pkg, channelId);
+        Ref.call(list, "setValue", value);
+        Ref.call(list, "setSummary", channelRuleSummary(value, channelName));
+
+        Class<?> listenerClass = XposedHelpers.findClass(
+                "androidx.preference.Preference$OnPreferenceChangeListener", cl);
+        Object listener = Proxy.newProxyInstance(cl,
+                new Class<?>[]{listenerClass},
+                new InvocationHandler() {
+                    @Override
+                    public Object invoke(Object proxy, Method method, Object[] args) {
+                        String name = method.getName();
+                        if ("onPreferenceChange".equals(name)) {
+                            String newValue = args != null && args.length > 1
+                                    ? String.valueOf(args[1]) : "0";
+                            ChannelRules.write(context, pkg, channelId, newValue);
+                            try {
+                                Ref.call(list, "setSummary",
+                                        channelRuleSummary(newValue, channelName));
+                            } catch (Throwable ignored) {
+                            }
+                            Toast.makeText(context,
+                                    "「" + channelName + "」" + ChannelRules.label(newValue),
+                                    Toast.LENGTH_SHORT).show();
+                            return true;
+                        }
+                        return proxyObject(proxy, method, args);
+                    }
+                });
+        Ref.call(list, "setOnPreferenceChangeListener", listener);
+        Ref.call(category, "addPreference", list);
+        QLog.i("injected channel rule ui " + pkg + " / " + channelId);
+    }
+
+    private static String channelRuleSummary(String value, String channelName) {
+        return "仅对「" + channelName + "」生效\n当前：" + ChannelRules.label(value)
+                + "；优先级高于应用规则";
+    }
+
 
     private void injectRuleUi(Object fragment) {
         Object pkgValue = XposedHelpers.getObjectField(fragment, "mPkg");
@@ -467,6 +598,9 @@ public final class SettingsHooks {
     private static final String PREF_ENTRY = "hyperos_notimportant_entry";
     private static final String LEGACY_CATEGORY_KEY = "hyperos_notimportant_category";
     private static final String ARG_MODULE_PAGE = "hyperos_notimportant_page";
+
+    private static final String CAT_CHANNEL = "hyperos_notimportant_channel_category";
+    private static final String PREF_CHANNEL_RULE = "hyperos_notimportant_channel_rule";
 
     private static final String CAT_GENERAL = "hyperos_notimportant_cat_general";
     private static final String CAT_TUNING = "hyperos_notimportant_cat_tuning";
